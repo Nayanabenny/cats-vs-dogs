@@ -1,4 +1,6 @@
 FROM node:22-alpine
+# Links the image to the repository so the pipeline may push it to ghcr.io
+LABEL org.opencontainers.image.source=https://github.com/Nayanabenny/cats-vs-dogs
 WORKDIR /app
 ENV NODE_ENV=production
 COPY app/package*.json ./
