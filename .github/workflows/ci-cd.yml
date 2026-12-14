@@ -1,0 +1,98 @@
+name: CI-CD Pipeline
+
+on:
+  push:
+    branches: [main]
+
+env:
+  IMAGE: ghcr.io/nayanabenny/cats-vs-dogs
+  TAG: v1.0.${{ github.run_number }}
+
+jobs:
+  build:
+    name: 1. Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the Docker image
+        run: docker build --build-arg APP_VERSION=$TAG -t $IMAGE:$TAG .
+      - name: Save the image for the next stages
+        run: docker save $IMAGE:$TAG -o image.tar
+      - uses: actions/upload-artifact@v5
+        with:
+          name: image
+          path: image.tar
+          retention-days: 1
+
+  test:
+    name: 2. Test
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Unit tests
+        working-directory: app
+        run: |
+          npm ci
+          npm test
+      - uses: actions/download-artifact@v5
+        with:
+          name: image
+      - name: Test the built container
+        run: |
+          docker load -i image.tar
+          docker run -d -p 3000:3000 $IMAGE:$TAG
+          curl -sf --retry 10 --retry-all-errors --retry-delay 1 localhost:3000/health
+
+  publish:
+    name: 3. Publish
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: image
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - name: Push the image
+        run: |
+          docker load -i image.tar
+          docker push $IMAGE:$TAG
+
+  deploy:
+    name: 4. Deploy
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create a Kubernetes cluster (kind)
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: pets
+      - name: Pull the published image into the cluster
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker pull $IMAGE:$TAG
+          kind load docker-image $IMAGE:$TAG --name pets
+      - name: Deploy the updated image
+        run: |
+          kubectl apply -f k8s/00-namespace.yaml -f k8s/02-service.yaml -f k8s/05-configmap.yaml
+          kubectl create secret generic db-credentials -n pets \
+            --from-literal=DB_USER=ci --from-literal=DB_PASSWORD="$(openssl rand -hex 12)"
+          sed "s|image: .*|image: $IMAGE:$TAG|" k8s/07-deployment-config.yaml | kubectl apply -f -
+          kubectl rollout status deployment/cats-vs-dogs -n pets --timeout=180s
+          kubectl get deployments,pods,svc -n pets -o wide
+      - name: Verify the new version is running
+        run: |
+          kubectl port-forward -n pets svc/cats-vs-dogs 8080:80 &
+          curl -s --retry 10 --retry-all-errors --retry-delay 1 localhost:8080/api/info | tee info.json
+          grep "\"version\":\"$TAG\"" info.json

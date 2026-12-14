@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cats vs Dogs</title>
+  <style>
+    body { font-family: Arial, sans-serif; text-align: center; margin: 0; padding: 40px; background: #fff8ee; color: #222; }
+    body.dark { background: #1d2430; color: #f2f2f2; }
+    .cards { display: flex; justify-content: center; gap: 30px; margin: 30px; }
+    button { font-size: 22px; padding: 25px 45px; border: 2px solid #888; border-radius: 12px; background: #fff; color: #222; cursor: pointer; }
+    .emoji { display: block; font-size: 70px; }
+    .info { font-family: Consolas, monospace; line-height: 1.7; }
+  </style>
+</head>
+<body>
+  <h1 id="title">Cats vs Dogs</h1>
+  <p>Click to vote and see which pod answered!</p>
+  <div class="cards">
+    <button onclick="vote('cats')"><span class="emoji">&#128049;</span>Cats: <span id="cats">0</span></button>
+    <button onclick="vote('dogs')"><span class="emoji">&#128054;</span>Dogs: <span id="dogs">0</span></button>
+  </div>
+  <div class="info">
+    <div>Version: <b id="version"></b></div>
+    <div>Served by pod: <span id="pod"></span></div>
+    <div>Theme: <span id="theme"></span></div>
+    <div>Database credential: <span id="db"></span></div>
+  </div>
+  <script>
+    const set = (id, value) => { document.getElementById(id).textContent = value; };
+    async function load() {
+      const info = await (await fetch('/api/info')).json();
+      set('title', info.title); set('version', info.version); set('pod', info.pod);
+      set('theme', info.theme); set('db', info.dbCredential);
+      set('cats', info.votes.cats); set('dogs', info.votes.dogs);
+      document.body.className = info.theme;
+    }
+    async function vote(animal) {
+      const r = await (await fetch('/api/vote/' + animal, { method: 'POST' })).json();
+      set('cats', r.votes.cats); set('dogs', r.votes.dogs); set('pod', r.pod);
+    }
+    load();
+  </script>
+</body>
+</html>

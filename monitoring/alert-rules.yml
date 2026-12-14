@@ -1,0 +1,30 @@
+groups:
+  - name: cats-vs-dogs
+    rules:
+      - alert: AppDown
+        expr: kube_deployment_status_replicas_available{namespace="pets", deployment="cats-vs-dogs"} == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Cats vs Dogs is unavailable: no pods are running"
+
+      - alert: HighCPU
+        expr: |
+          sum by (pod) (rate(process_cpu_seconds_total{job="cats-vs-dogs"}[1m]))
+            / on (pod) kube_pod_container_resource_limits{namespace="pets", resource="cpu"} > 0.7
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pod {{ $labels.pod }} is using {{ $value | humanizePercentage }} of its CPU limit"
+
+      - alert: HighMemory
+        expr: |
+          sum by (pod) (process_resident_memory_bytes{job="cats-vs-dogs"})
+            / on (pod) kube_pod_container_resource_limits{namespace="pets", resource="memory"} > 0.8
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pod {{ $labels.pod }} is using {{ $value | humanizePercentage }} of its memory limit"

@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: pets
+data:
+  APP_TITLE: "Cats vs Dogs - The Great Vote"
+  APP_THEME: "dark"
